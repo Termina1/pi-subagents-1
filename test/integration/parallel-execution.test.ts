@@ -271,6 +271,37 @@ describe("parallel agent execution", { skip: !piAvailable ? "pi packages not ava
 		assert.equal(fs.existsSync(path.join(tempDir, "false")), false);
 	});
 
+	it("throttles onUpdate call frequency in parallel mode to prevent TUI flicker", { skip: !createSubagentExecutor ? "executor not importable" : undefined }, async () => {
+		// Each agent produces 3 JSONL events: tool_start, tool_end, message_end
+		const eventsPerAgent = [
+			{ type: "tool_execution_start", toolName: "read", args: { path: "/test" } },
+			{ type: "tool_execution_end" },
+			{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }], model: "mock", stopReason: "stop" } },
+		];
+
+		// 2 agents × 3 events = 6 raw events, but throttle (150ms) should squash them
+		mockPi.onCall({ steps: [{ jsonl: eventsPerAgent }, { delay: 0, jsonl: eventsPerAgent }] });
+		mockPi.onCall({ steps: [{ jsonl: eventsPerAgent }, { delay: 0, jsonl: eventsPerAgent }] });
+
+		const onUpdateCalls: unknown[] = [];
+		const executor = makeExecutor(makeAgentConfigs(["agent-a", "agent-b"]));
+
+		await executor.execute(
+			"parallel-throttle",
+			{ tasks: [{ agent: "agent-a", task: "Task A" }, { agent: "agent-b", task: "Task B" }] },
+			new AbortController().signal,
+			(update) => { onUpdateCalls.push(update); },
+			makeMinimalCtx(tempDir),
+		);
+
+		// Without throttle: ~8 onUpdate calls (one per event from 2 agents).
+		// With 150ms throttle: ≤2 calls (leading + trailing).
+		assert.ok(
+			onUpdateCalls.length <= 2,
+			`onUpdate called ${onUpdateCalls.length} times, expected ≤ 2 with throttle (was ~8 without)`,
+		);
+	});
+
 	it("top-level parallel reads are injected once with chain-style prefix", { skip: !createSubagentExecutor ? "executor not importable" : undefined }, async () => {
 		mockPi.onCall({ output: "Read done" });
 		const executor = makeExecutor();

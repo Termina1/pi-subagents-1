@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import throttle from "lodash.throttle";
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
 import { type AgentConfig, type AgentScope } from "../../agents/agents.ts";
@@ -1487,7 +1488,7 @@ async function runParallelPath(data: ExecutionContextData, deps: ExecutorDeps): 
 			maxSubagentDepths,
 			liveResults,
 			liveProgress,
-			onUpdate,
+			onUpdate: onUpdate && throttle(onUpdate, 150, { leading: true, trailing: true }),
 			worktreeSetup,
 		});
 		for (let i = 0; i < results.length; i++) {
